@@ -16,3 +16,5 @@ cargo run --release -p viewer
 ## Licence
 
 zlib, viz soubor `LICENSE`.
+
+Font Inter (`viewer/fonts/`) je pod licencí SIL Open Font License 1.1, viz `viewer/fonts/OFL.txt`.
