@@ -14,7 +14,21 @@ fn main() {
     eframe::run_native(
         "Water and Sand Simulation",
         options,
-        Box::new(|_cc| Ok(Box::new(ViewerApp {}))),
+        Box::new(|cc| {
+            // Výchozí fonty egui jsou vypnuté, Inter je vložený v binárce. Používá se i místo neproporcionálního
+            // písma, aby egui mělo font pro obě rodiny.
+            let mut fonts = eframe::egui::FontDefinitions::empty();
+            fonts.font_data.insert(
+                "Inter".to_owned(),
+                std::sync::Arc::new(eframe::egui::FontData::from_static(include_bytes!(
+                    "../fonts/Inter_18pt-Regular.ttf"
+                ))),
+            );
+            fonts.families.insert(eframe::egui::FontFamily::Proportional, vec!["Inter".to_owned()]);
+            fonts.families.insert(eframe::egui::FontFamily::Monospace, vec!["Inter".to_owned()]);
+            cc.egui_ctx.set_fonts(fonts);
+            Ok(Box::new(ViewerApp {}))
+        }),
     )
     .expect("Failed to run viewer");
 }
