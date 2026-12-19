@@ -13,6 +13,16 @@ Fyzikální simulace vody, písku a jejich směsi metodou MPM (Material Point Me
 cargo run --release -p viewer
 ```
 
+## Testy
+
+```
+cargo test --release
+```
+
+## Dokumentace
+
+- [Voda metodou MLS-MPM](docs/voda-mls-mpm.md)
+
 ## Licence
 
 zlib, viz soubor `LICENSE`.
