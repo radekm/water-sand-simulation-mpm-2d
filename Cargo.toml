@@ -8,4 +8,5 @@ edition = "2024"
 license = "Zlib"
 
 [workspace.dependencies]
+glam = "=0.34.3"
 eframe = { version = "=0.38.1", default-features = false, features = ["wgpu", "x11"] }
