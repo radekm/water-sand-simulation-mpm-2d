@@ -6,3 +6,6 @@ license.workspace = true
 
 [dependencies]
 eframe.workspace = true
+glam.workspace = true
+mpm-core.workspace = true
+parking_lot.workspace = true

@@ -9,4 +9,6 @@ license = "Zlib"
 
 [workspace.dependencies]
 glam = "=0.34.3"
+parking_lot = "=0.13.0"
+mpm-core = { path = "mpm-core" }
 eframe = { version = "=0.38.1", default-features = false, features = ["wgpu", "x11"] }
