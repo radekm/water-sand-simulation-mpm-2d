@@ -1,0 +1,11 @@
+[workspace]
+resolver = "3"
+members = ["mpm-core", "viewer"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "Zlib"
+
+[workspace.dependencies]
+eframe = { version = "=0.38.1", default-features = false, features = ["wgpu", "x11"] }
