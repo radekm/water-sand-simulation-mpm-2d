@@ -21,13 +21,20 @@ pub struct WaterParams {
     pub bulk_modulus: f32,
     // Exponent γ ve stavové rovnici.
     pub gamma: f32,
+    // Jak rychle se poměr objemu částic přitahuje ke skutečné hustotě na mřížce [1/s], 0 korekci vypne.
+    pub density_correction_rate: f32,
 }
 
 impl Default for WaterParams {
     fn default() -> Self {
         // Rychlost zvuku c = sqrt(K γ / ρ) = 50 m/s. Skutečná voda má 1480 m/s, to by vyžadovalo příliš malý
         // časový krok. Pro slabou stlačitelnost stačí, aby c bylo zhruba desetkrát větší než rychlost proudění.
-        Self { gravity: Vec2::new(0.0, -9.81), bulk_modulus: 2.5e6 / 7.0, gamma: 7.0 }
+        Self {
+            gravity: Vec2::new(0.0, -9.81),
+            bulk_modulus: 2.5e6 / 7.0,
+            gamma: 7.0,
+            density_correction_rate: 0.3,
+        }
     }
 }
 
@@ -42,6 +49,8 @@ pub struct Simulation {
     // Hmotnost a hybnost (po výpočtu na mřížce rychlost) v uzlech, index uzlu je j * grid_size_x + i.
     pub grid_mass: Vec<f32>,
     pub grid_velocity: Vec<Vec2>,
+    // Objem vnitřku nádrže, který připadá na uzel (integrál jeho váhové funkce). U stěn je menší než dx².
+    pub grid_volume: Vec<f32>,
 
     // Hmotnost a počáteční objem jedné částice (všechny částice jsou stejné).
     pub particle_mass: f32,
@@ -80,6 +89,23 @@ impl Simulation {
             }
         }
 
+        // Integrál jednorozměrného kvadratického B-splinu přes vnitřek nádrže v jednotkách dx.
+        let axis_volume = |node: usize, node_count: usize| -> f32 {
+            match node.min(node_count - 1 - node) + 1 {
+                WALL_NODES => 0.5,
+                n if n + 1 == WALL_NODES => 1.0 / 48.0,
+                n if n == WALL_NODES + 1 => 47.0 / 48.0,
+                n if n > WALL_NODES => 1.0,
+                _ => 0.0,
+            }
+        };
+        let mut grid_volume = Vec::with_capacity(grid_size_x * grid_size_y);
+        for j in 0..grid_size_y {
+            for i in 0..grid_size_x {
+                grid_volume.push(axis_volume(i, grid_size_x) * axis_volume(j, grid_size_y) * dx * dx);
+            }
+        }
+
         let particle_count = positions.len();
         let particle_volume = spacing * spacing;
         Self {
@@ -89,6 +115,7 @@ impl Simulation {
             dx,
             grid_mass: vec![0.0; grid_size_x * grid_size_y],
             grid_velocity: vec![Vec2::ZERO; grid_size_x * grid_size_y],
+            grid_volume,
             particle_mass: WATER_DENSITY * particle_volume,
             particle_volume,
             positions,
@@ -194,11 +221,16 @@ impl Simulation {
             let (base, offset, weights) = kernel(self.positions[p]);
             let mut velocity = Vec2::ZERO;
             let mut affine = Mat2::ZERO;
+            let mut mass = 0.0;
+            let mut volume = 0.0;
             for j in 0..3 {
                 for i in 0..3 {
                     let weight = weights[i].x * weights[j].y;
                     let node_offset = (Vec2::new(i as f32, j as f32) - offset) * dx;
-                    let node_velocity = self.grid_velocity[(base.y as usize + j) * size_x + base.x as usize + i];
+                    let node = (base.y as usize + j) * size_x + base.x as usize + i;
+                    let node_velocity = self.grid_velocity[node];
+                    mass += weight * self.grid_mass[node];
+                    volume += weight * self.grid_volume[node];
                     velocity += weight * node_velocity;
                     // Vnější součin v (x_i - x_p)ᵀ.
                     affine += weight * Mat2::from_cols(node_velocity * node_offset.x, node_velocity * node_offset.y);
@@ -208,7 +240,13 @@ impl Simulation {
             self.velocities[p] = velocity;
             self.affine[p] = affine;
             // Relativní změna objemu za krok je přibližně dt · div v = dt · stopa C.
-            self.volume_ratio[p] *= 1.0 + dt * (affine.x_axis.x + affine.y_axis.y);
+            let volume_ratio = self.volume_ratio[p] * (1.0 + dt * (affine.x_axis.x + affine.y_axis.y));
+            // Integrací se J postupně rozejde se skutečnou hustotou částic a voda by se hromadila u dna. Proto se
+            // pomalu přitahuje k poměru ρ₀ / ρ z mřížky. U hladiny je hustota na mřížce menší jen proto, že část
+            // okolí je prázdná, cíl je tedy nejvýš 1 (nulový tlak).
+            let target_ratio = (WATER_DENSITY * volume / mass).min(1.0);
+            let correction = (params.density_correction_rate * dt).min(1.0);
+            self.volume_ratio[p] = volume_ratio + correction * (target_ratio - volume_ratio);
             self.positions[p] = (self.positions[p] + dt * velocity).clamp(min_position, max_position);
         }
 
