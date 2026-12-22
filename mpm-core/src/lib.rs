@@ -57,12 +57,14 @@ pub struct Simulation {
 }
 
 impl Simulation {
-    // Nádrž 4 × 2 m, v levém dolním rohu sloupec vody 1 m široký a 1,2 m vysoký.
-    // `grid_size_x` je počet uzlů mřížky ve směru x, ve směru y je jich polovina.
-    pub fn dam_break(grid_size_x: usize) -> Self {
-        assert!(grid_size_x >= 32, "Grid is too small");
-        let grid_size_y = grid_size_x / 2;
-        let dx = 4.0 / (grid_size_x - 1) as f32;
+    // Nádrž s vnitřními rozměry 4 × 2 m, v levém dolním rohu sloupec vody 1 m široký a 1,2 m vysoký.
+    // `tank_cells_x` je počet buněk mřížky na šířku vnitřku nádrže, na výšku je jich polovina.
+    pub fn dam_break(tank_cells_x: usize) -> Self {
+        assert!(tank_cells_x >= 32 && tank_cells_x.is_multiple_of(2), "Cell count must be even and at least 32");
+        // Vnitřek nádrže začíná i končí v posledním uzlu stěny, za ním je na každé straně WALL_NODES - 1 uzlů.
+        let grid_size_x = tank_cells_x + 1 + 2 * (WALL_NODES - 1);
+        let grid_size_y = tank_cells_x / 2 + 1 + 2 * (WALL_NODES - 1);
+        let dx = 4.0 / tank_cells_x as f32;
         let params = WaterParams::default();
 
         // Do každé buňky mřížky se vloží 2 × 2 částice v pravidelném rozestupu.

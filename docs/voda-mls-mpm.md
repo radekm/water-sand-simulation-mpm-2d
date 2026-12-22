@@ -109,9 +109,9 @@ Tuto hodnotu vrací `Simulation::max_stable_dt`.
 
 ## Scéna „dam break“
 
-Nádrž má rozměry 4 × 2 m. Na začátku stojí v jejím levém dolním rohu sloupec vody 1 m široký a 1,2 m
-vysoký, který se v čase 0 uvolní. Rozlišení se zadává počtem uzlů mřížky ve směru x, ve směru y je jich
-polovina.
+Vnitřek nádrže má při každém rozlišení rozměry 4 × 2 m. Na začátku stojí v jejím levém dolním rohu sloupec
+vody 1 m široký a 1,2 m vysoký, který se v čase 0 uvolní. Rozlišení se zadává počtem buněk mřížky na šířku
+vnitřku nádrže (musí být sudý), na výšku je jich polovina. Uzly stěn jsou navíc.
 
 ## Testy
 
