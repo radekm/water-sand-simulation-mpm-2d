@@ -24,7 +24,7 @@ struct Control {
 struct Snapshot {
     positions: Vec<Vec2>,
     velocities: Vec<Vec2>,
-    time: f32,
+    time: f64,
     grid_size_x: usize,
     grid_size_y: usize,
     dx: f32,

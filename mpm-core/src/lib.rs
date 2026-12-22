@@ -53,8 +53,8 @@ pub struct Simulation {
     // Poměr aktuálního a počátečního objemu částice (determinant deformačního gradientu).
     pub volume_ratio: Vec<f32>,
 
-    // Čas simulace [s].
-    pub time: f32,
+    // Čas simulace [s]. Přesnost f32 by při sčítání velmi malých kroků nestačila.
+    pub time: f64,
 }
 
 impl Simulation {
@@ -212,6 +212,6 @@ impl Simulation {
             self.positions[p] = (self.positions[p] + dt * velocity).clamp(min_position, max_position);
         }
 
-        self.time += dt;
+        self.time += dt as f64;
     }
 }

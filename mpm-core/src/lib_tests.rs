@@ -18,9 +18,9 @@ fn fill_rectangle(sim: &mut Simulation, min: Vec2, max: Vec2) {
     sim.volume_ratio = vec![1.0; particle_count];
 }
 
-fn run_until(sim: &mut Simulation, time: f32) {
+fn run_until(sim: &mut Simulation, time: f64) {
     while sim.time < time {
-        let dt = sim.max_stable_dt().min(time - sim.time);
+        let dt = sim.max_stable_dt().min((time - sim.time) as f32);
         sim.step(dt);
     }
 }
@@ -43,7 +43,7 @@ fn free_fall_conserves_momentum() {
     sim.volume_ratio.fill(0.97);
     run_until(&mut sim, 0.2);
     let mean_velocity = sim.velocities.iter().sum::<Vec2>() / sim.positions.len() as f32;
-    let expected = sim.params.gravity * sim.time;
+    let expected = sim.params.gravity * sim.time as f32;
     assert!((mean_velocity - expected).length() < 1e-3 * expected.length(), "{mean_velocity} vs {expected}");
 }
 
@@ -76,7 +76,7 @@ fn dam_break_front_matches_experiment() {
     let width = 0.5;
     fill_rectangle(&mut sim, min, min + Vec2::new(width, 2.0 * width));
     for (time, min_front, max_front) in [(1.9, 2.2, 2.8), (2.3, 2.7, 3.3)] {
-        run_until(&mut sim, time / (2.0 * 9.81 / width).sqrt());
+        run_until(&mut sim, time / (2.0 * 9.81 / width as f64).sqrt());
         let front = (sim.positions.iter().map(|p| p.x).fold(0.0, f32::max) - min.x) / width;
         assert!((min_front..max_front).contains(&front), "front {front} at time {time}");
     }
@@ -87,7 +87,7 @@ fn dam_break_stays_in_tank_and_keeps_volume() {
     let mut sim = Simulation::dam_break(64);
     let (min, max) = sim.tank_bounds();
     for checkpoint in 1..=6 {
-        run_until(&mut sim, checkpoint as f32 * 0.5);
+        run_until(&mut sim, checkpoint as f64 * 0.5);
         for p in 0..sim.positions.len() {
             let position = sim.positions[p];
             assert!(position.is_finite() && sim.velocities[p].is_finite(), "particle {p} is not finite");
