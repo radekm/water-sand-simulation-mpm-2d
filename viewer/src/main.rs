@@ -229,19 +229,23 @@ fn main() {
                 snapshot_stale = true;
             }
 
-            // Rozpočet je omezený, aby simulace po zpomalení nedoháněla zpoždění příliš dlouho.
-            real_time_budget = if running { (real_time_budget + elapsed).min(0.1) } else { 0.0 };
+            // Rozpočet je omezený, aby simulace po zpomalení nedoháněla zpoždění příliš dlouho. Bez omezení na
+            // reálný čas se nevede, jinak by se simulace po zapnutí omezení zastavila, dokud by ji čas nedohnal.
+            let use_budget = running && limit_to_real_time;
+            real_time_budget = if use_budget { (real_time_budget + elapsed).min(0.1) } else { 0.0 };
             let mut stepped = false;
             while now.elapsed() < Duration::from_millis(4) {
                 let mut dt = sim.max_stable_dt();
                 if pending_time > 0.0 {
                     dt = dt.min(pending_time);
                     pending_time -= dt;
-                } else if !running || limit_to_real_time && real_time_budget <= 0.0 {
+                } else if !running || use_budget && real_time_budget <= 0.0 {
                     break;
                 }
                 sim.step(dt);
-                real_time_budget -= dt;
+                if use_budget {
+                    real_time_budget -= dt;
+                }
                 last_dt = dt;
                 stats_steps += 1;
                 stats_sim_time += dt;
