@@ -39,6 +39,8 @@ struct Snapshot {
 
 struct ViewerApp {
     control: Arc<parking_lot::Mutex<Control>>,
+    // Budí vlákno simulace, které při pozastavené simulaci čeká na nové pokyny.
+    control_changed: Arc<parking_lot::Condvar>,
     shared_snapshot: Arc<parking_lot::Mutex<Snapshot>>,
     snapshot: Snapshot,
     running: bool,
@@ -53,7 +55,8 @@ struct ViewerApp {
 impl eframe::App for ViewerApp {
     fn ui(&mut self, ui: &mut eframe::egui::Ui, _frame: &mut eframe::Frame) {
         let frame_dt = ui.ctx().input(|input| input.unstable_dt);
-        if frame_dt > 0.0 {
+        // Při pozastavené simulaci se překresluje jen podle potřeby a doba mezi snímky nic neříká.
+        if self.running && frame_dt > 0.0 {
             self.fps += 0.05 * (1.0 / frame_dt - self.fps);
         }
 
@@ -142,6 +145,7 @@ impl eframe::App for ViewerApp {
             params.gravity = Vec2::new(0.0, -self.gravity);
             params.bulk_modulus = mpm_core::WATER_DENSITY * self.sound_speed * self.sound_speed / params.gamma;
         }
+        self.control_changed.notify_one();
 
         eframe::egui::CentralPanel::default().show(ui, |ui| {
             let (response, painter) = ui.allocate_painter(ui.available_size(), eframe::egui::Sense::hover());
@@ -181,8 +185,6 @@ impl eframe::App for ViewerApp {
             }
             painter.add(eframe::egui::Shape::mesh(mesh));
         });
-
-        ui.ctx().request_repaint();
     }
 }
 
@@ -196,107 +198,8 @@ fn main() {
         reset: None,
         params: initial_params,
     }));
+    let control_changed = Arc::new(parking_lot::Condvar::new());
     let shared_snapshot = Arc::new(parking_lot::Mutex::new(Snapshot::default()));
-
-    // Vlákno simulace vlastní stav simulace a počítá kroky v dávkách. Zámky drží jen na převzetí pokynů
-    // a zápis snímku, aby GUI nikdy nečekalo na výpočet.
-    // Při omezení na reálný čas smí simulace dopočítat jen tolik času, kolik ho reálně uplynulo.
-    let sim_control = control.clone();
-    let sim_shared_snapshot = shared_snapshot.clone();
-    std::thread::spawn(move || {
-        let mut sim = mpm_core::Simulation::dam_break(initial_tank_cells_x);
-        // Data částic ve snímku neodpovídají simulaci (na začátku, po kroku nebo po resetu).
-        let mut snapshot_stale = true;
-        let mut pending_time = 0.0f32;
-        let mut last_dt = 0.0f32;
-        let mut mean_volume_ratio = 1.0f32;
-        let mut last_iteration = Instant::now();
-        let mut real_time_budget = 0.0f32;
-        let mut stats_start = Instant::now();
-        let mut stats_steps = 0u32;
-        let mut stats_sim_time = 0.0f32;
-        let mut steps_per_second = 0.0f32;
-        let mut speed = 0.0f32;
-        loop {
-            let now = Instant::now();
-            let elapsed = (now - last_iteration).as_secs_f32();
-            last_iteration = now;
-
-            let (running, limit_to_real_time, reset) = {
-                let mut control = sim_control.lock();
-                pending_time += control.pending_time;
-                control.pending_time = 0.0;
-                sim.params = control.params;
-                (control.running, control.limit_to_real_time, control.reset.take())
-            };
-            if let Some(tank_cells_x) = reset {
-                let params = sim.params;
-                sim = mpm_core::Simulation::dam_break(tank_cells_x);
-                sim.params = params;
-                pending_time = 0.0;
-                last_dt = 0.0;
-                snapshot_stale = true;
-            }
-
-            // Rozpočet je omezený, aby simulace po zpomalení nedoháněla zpoždění příliš dlouho. Bez omezení na
-            // reálný čas se nevede, jinak by se simulace po zapnutí omezení zastavila, dokud by ji čas nedohnal.
-            let use_budget = running && limit_to_real_time;
-            real_time_budget = if use_budget { (real_time_budget + elapsed).min(0.1) } else { 0.0 };
-            let mut stepped = false;
-            while now.elapsed() < Duration::from_millis(4) {
-                let mut dt = sim.max_stable_dt();
-                if pending_time > 0.0 {
-                    dt = dt.min(pending_time);
-                    pending_time -= dt;
-                } else if !running || use_budget && real_time_budget <= 0.0 {
-                    break;
-                }
-                sim.step(dt);
-                if use_budget {
-                    real_time_budget -= dt;
-                }
-                last_dt = dt;
-                stats_steps += 1;
-                stats_sim_time += dt;
-                stepped = true;
-            }
-            snapshot_stale |= stepped;
-
-            let stats_elapsed = stats_start.elapsed().as_secs_f32();
-            if stats_elapsed >= 0.5 {
-                steps_per_second = stats_steps as f32 / stats_elapsed;
-                speed = stats_sim_time / stats_elapsed;
-                stats_start = Instant::now();
-                stats_steps = 0;
-                stats_sim_time = 0.0;
-            }
-
-            if snapshot_stale {
-                mean_volume_ratio = sim.volume_ratio.iter().sum::<f32>() / sim.volume_ratio.len() as f32;
-            }
-            {
-                let mut snapshot = sim_shared_snapshot.lock();
-                if snapshot_stale {
-                    snapshot.positions.clone_from(&sim.positions);
-                    snapshot.velocities.clone_from(&sim.velocities);
-                    snapshot.time = sim.time;
-                    snapshot.grid_size_x = sim.grid_size_x;
-                    snapshot.grid_size_y = sim.grid_size_y;
-                    snapshot.dx = sim.dx;
-                    (snapshot.tank_min, snapshot.tank_max) = sim.tank_bounds();
-                    snapshot.mean_volume_ratio = mean_volume_ratio;
-                }
-                snapshot.last_dt = last_dt;
-                snapshot.steps_per_second = steps_per_second;
-                snapshot.speed = speed;
-            }
-            snapshot_stale = false;
-
-            if !stepped {
-                std::thread::sleep(Duration::from_millis(1));
-            }
-        }
-    });
 
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default().with_inner_size([1280.0, 800.0]),
@@ -316,8 +219,129 @@ fn main() {
             fonts.families.insert(eframe::egui::FontFamily::Proportional, vec!["Inter".to_owned()]);
             fonts.families.insert(eframe::egui::FontFamily::Monospace, vec!["Inter".to_owned()]);
             cc.egui_ctx.set_fonts(fonts);
+
+            // Vlákno simulace vlastní stav simulace a počítá kroky v dávkách. Zámky drží jen na převzetí pokynů
+            // a zápis snímku, aby GUI nikdy nečekalo na výpočet. O překreslení žádá po každém zápisu snímku.
+            // Při omezení na reálný čas smí simulace dopočítat jen tolik času, kolik ho reálně uplynulo.
+            let sim_control = control.clone();
+            let sim_control_changed = control_changed.clone();
+            let sim_shared_snapshot = shared_snapshot.clone();
+            let egui_ctx = cc.egui_ctx.clone();
+            std::thread::spawn(move || {
+                let mut sim = mpm_core::Simulation::dam_break(initial_tank_cells_x);
+                // Data částic ve snímku neodpovídají simulaci (na začátku, po kroku nebo po resetu).
+                let mut snapshot_stale = true;
+                let mut pending_time = 0.0f32;
+                let mut last_dt = 0.0f32;
+                let mut mean_volume_ratio = 1.0f32;
+                let mut last_iteration = Instant::now();
+                let mut real_time_budget = 0.0f32;
+                let mut stats_start = Instant::now();
+                let mut stats_steps = 0u32;
+                let mut stats_sim_time = 0.0f32;
+                let mut steps_per_second = 0.0f32;
+                let mut speed = 0.0f32;
+                loop {
+                    let now = Instant::now();
+                    let elapsed = (now - last_iteration).as_secs_f32();
+                    last_iteration = now;
+
+                    let (running, limit_to_real_time, reset) = {
+                        let mut control = sim_control.lock();
+                        pending_time += control.pending_time;
+                        control.pending_time = 0.0;
+                        sim.params = control.params;
+                        (control.running, control.limit_to_real_time, control.reset.take())
+                    };
+                    if let Some(tank_cells_x) = reset {
+                        let params = sim.params;
+                        sim = mpm_core::Simulation::dam_break(tank_cells_x);
+                        sim.params = params;
+                        pending_time = 0.0;
+                        last_dt = 0.0;
+                        snapshot_stale = true;
+                    }
+
+                    // Rozpočet je omezený, aby simulace po zpomalení nedoháněla zpoždění příliš dlouho. Bez omezení
+                    // na reálný čas se nevede, jinak by po zapnutí omezení simulace stála, dokud by ji čas nedohnal.
+                    let use_budget = running && limit_to_real_time;
+                    real_time_budget = if use_budget { (real_time_budget + elapsed).min(0.1) } else { 0.0 };
+                    let mut stepped = false;
+                    while now.elapsed() < Duration::from_millis(4) {
+                        let mut dt = sim.max_stable_dt();
+                        if pending_time > 0.0 {
+                            dt = dt.min(pending_time);
+                            pending_time -= dt;
+                        } else if !running || use_budget && real_time_budget <= 0.0 {
+                            break;
+                        }
+                        sim.step(dt);
+                        if use_budget {
+                            real_time_budget -= dt;
+                        }
+                        last_dt = dt;
+                        stats_steps += 1;
+                        stats_sim_time += dt;
+                        stepped = true;
+                    }
+                    snapshot_stale |= stepped;
+
+                    let stats_elapsed = stats_start.elapsed().as_secs_f32();
+                    if stats_elapsed >= 0.5 {
+                        steps_per_second = stats_steps as f32 / stats_elapsed;
+                        speed = stats_sim_time / stats_elapsed;
+                        stats_start = Instant::now();
+                        stats_steps = 0;
+                        stats_sim_time = 0.0;
+                    }
+                    // Není co počítat, vlákno po zápisu snímku počká na nové pokyny.
+                    let idle = !running && pending_time <= 0.0;
+                    if idle {
+                        steps_per_second = 0.0;
+                        speed = 0.0;
+                        stats_steps = 0;
+                        stats_sim_time = 0.0;
+                    }
+
+                    if snapshot_stale {
+                        mean_volume_ratio = sim.volume_ratio.iter().sum::<f32>() / sim.volume_ratio.len() as f32;
+                    }
+                    {
+                        let mut snapshot = sim_shared_snapshot.lock();
+                        if snapshot_stale {
+                            snapshot.positions.clone_from(&sim.positions);
+                            snapshot.velocities.clone_from(&sim.velocities);
+                            snapshot.time = sim.time;
+                            snapshot.grid_size_x = sim.grid_size_x;
+                            snapshot.grid_size_y = sim.grid_size_y;
+                            snapshot.dx = sim.dx;
+                            (snapshot.tank_min, snapshot.tank_max) = sim.tank_bounds();
+                            snapshot.mean_volume_ratio = mean_volume_ratio;
+                        }
+                        snapshot.last_dt = last_dt;
+                        snapshot.steps_per_second = steps_per_second;
+                        snapshot.speed = speed;
+                    }
+                    snapshot_stale = false;
+                    egui_ctx.request_repaint();
+
+                    if idle {
+                        let mut control = sim_control.lock();
+                        while !control.running && control.pending_time <= 0.0 && control.reset.is_none() {
+                            sim_control_changed.wait(&mut control);
+                        }
+                        // Doba čekání se nepočítá do rozpočtu reálného času ani do statistik.
+                        last_iteration = Instant::now();
+                        stats_start = last_iteration;
+                    } else if !stepped {
+                        std::thread::sleep(Duration::from_millis(1));
+                    }
+                }
+            });
+
             Ok(Box::new(ViewerApp {
                 control,
+                control_changed,
                 shared_snapshot,
                 snapshot: Snapshot::default(),
                 running: false,
