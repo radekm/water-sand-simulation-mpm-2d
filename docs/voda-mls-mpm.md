@@ -90,12 +90,33 @@ může odtrhnout. Vnitřek nádrže začíná v posledním uzlu stěny, tj. ve v
 ```
 v_p = Σ_i w_ip v_i
 C_p = 4 / dx² · Σ_i w_ip v_i (x_i - x_p)ᵀ
-J_p ← J_p (1 + Δt tr C_p)
+J_p ← J_p (1 + Δt tr C_p), poté korekce hustoty
 x_p ← x_p + Δt v_p
 ```
 
 Stopa `C_p` je odhad divergence rychlosti, takže `J` sleduje změnu objemu. Částice, která by se dostala
 za stěnu, se vrátí na hranici nádrže. Při správném časovém kroku k tomu dochází jen výjimečně.
+
+### Korekce hustoty
+
+`J` se jen integruje v čase a na skutečném rozmístění částic nezávisí. Při bouřlivém proudění se od něj postupně
+rozejde: částice se nahromadí u dna, ale `J`, a tedy i tlak, zůstane skoro beze změny. Těžiště uklidněné vody by
+pak leželo zhruba o čtvrtinu níž, než odpovídá jejímu objemu. Proto se `J` v každém kroku pomalu přitahuje
+k hustotě naměřené na mřížce:
+
+```
+ρ_p = Σ_i w_ip m_i / Σ_i w_ip V_i
+J_p ← J_p + Δt r (min(1, ρ₀ / ρ_p) - J_p)
+```
+
+`V_i` je objem vnitřku nádrže připadající na uzel, tj. integrál jeho váhové funkce. Uvnitř nádrže je to `dx²`,
+u stěn méně, takže hustotu u stěn nesnižuje prázdné místo za nimi. U hladiny je `ρ_p` malá jen proto, že část
+okolí je prázdná, a cíl je tam proto omezený hodnotou 1, tedy nulovým tlakem.
+
+Rychlost korekce `r` (`density_correction_rate`) je 0,3 s⁻¹. To je mnohem pomalejší než tlakové vlny, takže korekce
+nemění rychlé děje, a hybnost se zachovává, protože se mění jen tlak. Částice nejsou rozmístěné dokonale
+rovnoměrně a omezení cíle shora proto tlak mírně nadhodnocuje: těžiště uklidněné vody je při výchozím nastavení
+o 6 až 8 % výš, než odpovídá jejímu objemu. S vyšší rychlostí korekce tato odchylka roste.
 
 ## Časový krok
 
@@ -126,5 +147,7 @@ vnitřku nádrže (musí být sudý), na výšku je jich polovina. Uzly stěn js
 - **Čelo vlny:** poloha čela po protržení hráze se porovná s experimentem Martina a Moyce (1952) pro sloupec
   s poměrem výšky k šířce 2. Simulace je zhruba o 10 % napřed, což je u simulací bez tření a bez zpoždění
   při odstraňování přepážky obvyklé.
+- **Hustota po uklidnění:** 10 s po protržení hráze odpovídá výška těžiště i hustota u dna objemu vody
+  s odchylkou do 10 %.
 - **Stabilita:** během 3 s simulace nevzniknou nekonečné hodnoty, částice neopustí nádrž a průměrný
   poměr objemu se neodchýlí od 1 o víc než 1 %.
