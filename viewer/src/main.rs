@@ -19,8 +19,8 @@ struct Control {
 }
 
 // Stav simulace pro vykreslení. Vlákno simulace ho zapisuje po každé dávce kroků, GUI si ho jednou za snímek
-// zkopíruje. Kopírování trvá nejvýš desítky mikrosekund.
-#[derive(Clone, Default)]
+// zkopíruje. Kopírování trvá i při nejjemnější mřížce jen kolem 0,1 ms.
+#[derive(Default)]
 struct Snapshot {
     positions: Vec<Vec2>,
     velocities: Vec<Vec2>,
@@ -57,7 +57,15 @@ impl eframe::App for ViewerApp {
             self.fps += 0.05 * (1.0 / frame_dt - self.fps);
         }
 
-        self.snapshot.clone_from(&self.shared_snapshot.lock());
+        {
+            // Pole se kopírují do už alokované paměti, aby se pod zámkem nealokovalo.
+            let shared = self.shared_snapshot.lock();
+            let mut positions = std::mem::take(&mut self.snapshot.positions);
+            let mut velocities = std::mem::take(&mut self.snapshot.velocities);
+            positions.clone_from(&shared.positions);
+            velocities.clone_from(&shared.velocities);
+            self.snapshot = Snapshot { positions, velocities, ..*shared };
+        }
         let snapshot = &self.snapshot;
 
         let mut step_clicked = false;
@@ -201,6 +209,7 @@ fn main() {
         let mut snapshot_stale = true;
         let mut pending_time = 0.0f32;
         let mut last_dt = 0.0f32;
+        let mut mean_volume_ratio = 1.0f32;
         let mut last_iteration = Instant::now();
         let mut real_time_budget = 0.0f32;
         let mut stats_start = Instant::now();
@@ -262,6 +271,9 @@ fn main() {
                 stats_sim_time = 0.0;
             }
 
+            if snapshot_stale {
+                mean_volume_ratio = sim.volume_ratio.iter().sum::<f32>() / sim.volume_ratio.len() as f32;
+            }
             {
                 let mut snapshot = sim_shared_snapshot.lock();
                 if snapshot_stale {
@@ -272,8 +284,7 @@ fn main() {
                     snapshot.grid_size_y = sim.grid_size_y;
                     snapshot.dx = sim.dx;
                     (snapshot.tank_min, snapshot.tank_max) = sim.tank_bounds();
-                    snapshot.mean_volume_ratio =
-                        sim.volume_ratio.iter().sum::<f32>() / sim.volume_ratio.len() as f32;
+                    snapshot.mean_volume_ratio = mean_volume_ratio;
                 }
                 snapshot.last_dt = last_dt;
                 snapshot.steps_per_second = steps_per_second;
