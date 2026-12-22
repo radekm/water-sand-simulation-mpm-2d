@@ -98,3 +98,20 @@ fn dam_break_stays_in_tank_and_keeps_volume() {
     }
 }
 
+// Skutečné rozmístění částic se nesmí rozejít s jejich volume_ratio. Bez korekce hustoty se voda po rozbouření
+// nahromadí u dna a těžiště klesne zhruba o čtvrtinu, přestože průměrný volume_ratio zůstane 1.
+#[test]
+fn settled_water_keeps_density() {
+    let mut sim = Simulation::dam_break(64);
+    run_until(&mut sim, 10.0);
+    let (min, max) = sim.tank_bounds();
+    let particle_count = sim.positions.len() as f32;
+    let level = particle_count * sim.particle_volume / (max.x - min.x);
+    let mean_height = sim.positions.iter().map(|p| p.y - min.y).sum::<f32>() / particle_count;
+    let height_ratio = mean_height / (0.5 * level);
+    assert!((height_ratio - 1.0).abs() < 0.1, "mean height ratio {height_ratio}");
+    // Hustota ve spodních třech řadách buněk.
+    let bottom_count = sim.positions.iter().filter(|p| p.y < min.y + 3.0 * sim.dx).count() as f32;
+    let bottom_density = bottom_count * sim.particle_volume / (3.0 * sim.dx * (max.x - min.x));
+    assert!((bottom_density - 1.0).abs() < 0.1, "bottom density ratio {bottom_density}");
+}
