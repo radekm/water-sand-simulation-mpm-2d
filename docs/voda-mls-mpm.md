@@ -102,8 +102,12 @@ za stěnu, se vrátí na hranici nádrže. Při správném časovém kroku k tom
 Krok musí splňovat podmínku CFL vzhledem k rychlosti zvuku i k rychlosti proudění:
 
 ```
-Δt ≤ 0,4 dx / (c + max |v_p|)
+Δt ≤ 0,4 dx / (c_max + max |v_p|)
+c_max = c · min(1, min J_p)^((1-γ)/2)
 ```
+
+Rychlost zvuku ve stlačené vodě roste, protože ze stavové rovnice plyne `c² = dp/dρ = K γ / ρ₀ · J^(1-γ)`.
+Rozhoduje proto nejstlačenější částice.
 
 Tuto hodnotu vrací `Simulation::max_stable_dt`.
 
