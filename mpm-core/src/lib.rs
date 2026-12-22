@@ -99,11 +99,14 @@ impl Simulation {
         }
     }
 
-    // Největší časový krok, při kterém je krok stabilní (podmínka CFL). Uvažuje rychlost zvuku i největší
-    // rychlost částic.
+    // Největší časový krok, při kterém je krok stabilní (podmínka CFL). Uvažuje rychlost zvuku v nejstlačenější
+    // částici i největší rychlost částic.
     pub fn max_stable_dt(&self) -> f32 {
         let params = &self.params;
-        let sound_speed = (params.bulk_modulus * params.gamma / WATER_DENSITY).sqrt();
+        // Ze stavové rovnice c² = dp/dρ = K γ / ρ₀ · J^(1-γ), stlačením tedy rychlost zvuku roste.
+        let min_volume_ratio = self.volume_ratio.iter().copied().fold(1.0, f32::min);
+        let stiffness = params.bulk_modulus * params.gamma * min_volume_ratio.powf(1.0 - params.gamma);
+        let sound_speed = (stiffness / WATER_DENSITY).sqrt();
         let max_speed = self.velocities.iter().map(|v| v.length()).fold(0.0, f32::max);
         0.4 * self.dx / (sound_speed + max_speed)
     }
@@ -144,7 +147,7 @@ impl Simulation {
         self.grid_velocity.fill(Vec2::ZERO);
 
         // P2G: přenos hmotnosti a hybnosti z částic do uzlů. Síla od tlaku je přičtena rovnou do hybnosti
-        // (MLS-MPM), tlak se počítá ze stavové rovnice p = K (J^(-γ) - 1).
+        // (MLS-MPM).
         for p in 0..self.positions.len() {
             let (base, offset, weights) = kernel(self.positions[p]);
             let volume_ratio = self.volume_ratio[p];
