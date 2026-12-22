@@ -10,12 +10,13 @@ mod lib_tests;
 // Počet vrstev uzlů u každého okraje mřížky, které tvoří stěnu nádrže.
 pub const WALL_NODES: usize = 3;
 
+// Klidová hustota vody [kg/m³].
+pub const WATER_DENSITY: f32 = 1000.0;
+
 // Fyzikální parametry vody. Lze je měnit mezi kroky simulace.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct WaterParams {
     pub gravity: Vec2,
-    // Klidová hustota [kg/m³].
-    pub density: f32,
     // Konstanta K ve stavové rovnici p = K (J^(-γ) - 1) [Pa].
     pub bulk_modulus: f32,
     // Exponent γ ve stavové rovnici.
@@ -26,7 +27,7 @@ impl Default for WaterParams {
     fn default() -> Self {
         // Rychlost zvuku c = sqrt(K γ / ρ) = 50 m/s. Skutečná voda má 1480 m/s, to by vyžadovalo příliš malý
         // časový krok. Pro slabou stlačitelnost stačí, aby c bylo zhruba desetkrát větší než rychlost proudění.
-        Self { gravity: Vec2::new(0.0, -9.81), density: 1000.0, bulk_modulus: 2.5e6 / 7.0, gamma: 7.0 }
+        Self { gravity: Vec2::new(0.0, -9.81), bulk_modulus: 2.5e6 / 7.0, gamma: 7.0 }
     }
 }
 
@@ -88,7 +89,7 @@ impl Simulation {
             dx,
             grid_mass: vec![0.0; grid_size_x * grid_size_y],
             grid_velocity: vec![Vec2::ZERO; grid_size_x * grid_size_y],
-            particle_mass: params.density * particle_volume,
+            particle_mass: WATER_DENSITY * particle_volume,
             particle_volume,
             positions,
             velocities: vec![Vec2::ZERO; particle_count],
@@ -102,7 +103,7 @@ impl Simulation {
     // rychlost částic.
     pub fn max_stable_dt(&self) -> f32 {
         let params = &self.params;
-        let sound_speed = (params.bulk_modulus * params.gamma / params.density).sqrt();
+        let sound_speed = (params.bulk_modulus * params.gamma / WATER_DENSITY).sqrt();
         let max_speed = self.velocities.iter().map(|v| v.length()).fold(0.0, f32::max);
         0.4 * self.dx / (sound_speed + max_speed)
     }

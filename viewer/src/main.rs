@@ -132,7 +132,7 @@ impl eframe::App for ViewerApp {
             // Rychlost zvuku c = sqrt(K γ / ρ) určuje modul K ve stavové rovnici.
             let params = &mut control.params;
             params.gravity = Vec2::new(0.0, -self.gravity);
-            params.bulk_modulus = params.density * self.sound_speed * self.sound_speed / params.gamma;
+            params.bulk_modulus = mpm_core::WATER_DENSITY * self.sound_speed * self.sound_speed / params.gamma;
         }
 
         eframe::egui::CentralPanel::default().show(ui, |ui| {
@@ -309,7 +309,7 @@ fn main() {
                 limit_to_real_time: true,
                 tank_cells_x: initial_tank_cells_x,
                 gravity: -initial_params.gravity.y,
-                sound_speed: (initial_params.bulk_modulus * initial_params.gamma / initial_params.density).sqrt(),
+                sound_speed: (initial_params.bulk_modulus * initial_params.gamma / mpm_core::WATER_DENSITY).sqrt(),
                 fps: 60.0,
             }))
         }),

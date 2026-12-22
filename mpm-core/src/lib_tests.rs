@@ -1,6 +1,6 @@
 use glam::{Mat2, Vec2};
 
-use crate::Simulation;
+use crate::{Simulation, WATER_DENSITY};
 
 // Nahradí částice simulace pravidelně rozmístěnými částicemi (2 × 2 na buňku) v obdélníku.
 fn fill_rectangle(sim: &mut Simulation, min: Vec2, max: Vec2) {
@@ -56,7 +56,7 @@ fn still_water_stays_still() {
     // Objem částic odpovídá hydrostatickému tlaku p = ρ g h, jinak by vodou probíhaly tlakové vlny.
     let params = sim.params;
     for p in 0..sim.positions.len() {
-        let pressure = params.density * -params.gravity.y * (surface - sim.positions[p].y);
+        let pressure = WATER_DENSITY * -params.gravity.y * (surface - sim.positions[p].y);
         sim.volume_ratio[p] = (1.0 + pressure / params.bulk_modulus).powf(-1.0 / params.gamma);
     }
     run_until(&mut sim, 2.0);
