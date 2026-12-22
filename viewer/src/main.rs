@@ -13,7 +13,7 @@ struct Control {
     limit_to_real_time: bool,
     // Čas simulace, který se má dopočítat i při pozastavené simulaci (tlačítko Step).
     pending_time: f32,
-    // Požadavek na novou scénu s daným počtem uzlů mřížky ve směru x.
+    // Požadavek na novou scénu s daným počtem buněk na šířku nádrže.
     reset: Option<usize>,
     params: mpm_core::WaterParams,
 }
@@ -43,8 +43,8 @@ struct ViewerApp {
     snapshot: Snapshot,
     running: bool,
     limit_to_real_time: bool,
-    // Počet uzlů mřížky ve směru x, projeví se po resetu.
-    grid_size_x: usize,
+    // Počet buněk mřížky na šířku nádrže, projeví se po resetu.
+    tank_cells_x: usize,
     gravity: f32,
     sound_speed: f32,
     fps: f32,
@@ -81,7 +81,7 @@ impl eframe::App for ViewerApp {
             ui.add_space(12.0);
 
             ui.label("Grid resolution (applied on reset)");
-            ui.add(eframe::egui::Slider::new(&mut self.grid_size_x, 64..=512).suffix(" nodes"));
+            ui.add(eframe::egui::Slider::new(&mut self.tank_cells_x, 64..=512).step_by(2.0).suffix(" cells"));
             ui.add_space(8.0);
             ui.label("Gravity");
             ui.add(eframe::egui::Slider::new(&mut self.gravity, 0.0..=20.0).suffix(" m/s²"));
@@ -98,7 +98,7 @@ impl eframe::App for ViewerApp {
                 ui.label("Particles");
                 ui.label(format!("{}", snapshot.positions.len()));
                 ui.end_row();
-                ui.label("Grid");
+                ui.label("Grid nodes");
                 ui.label(format!("{} × {}", snapshot.grid_size_x, snapshot.grid_size_y));
                 ui.end_row();
                 ui.label("Time step");
@@ -127,7 +127,7 @@ impl eframe::App for ViewerApp {
                 control.pending_time += 1.0 / 60.0;
             }
             if reset_clicked {
-                control.reset = Some(self.grid_size_x);
+                control.reset = Some(self.tank_cells_x);
             }
             // Rychlost zvuku c = sqrt(K γ / ρ) určuje modul K ve stavové rovnici.
             let params = &mut control.params;
@@ -179,7 +179,7 @@ impl eframe::App for ViewerApp {
 }
 
 fn main() {
-    let initial_grid_size_x = 128;
+    let initial_tank_cells_x = 128;
     let initial_params = mpm_core::WaterParams::default();
     let control = Arc::new(parking_lot::Mutex::new(Control {
         running: false,
@@ -196,7 +196,7 @@ fn main() {
     let sim_control = control.clone();
     let sim_shared_snapshot = shared_snapshot.clone();
     std::thread::spawn(move || {
-        let mut sim = mpm_core::Simulation::dam_break(initial_grid_size_x);
+        let mut sim = mpm_core::Simulation::dam_break(initial_tank_cells_x);
         // Data částic ve snímku neodpovídají simulaci (na začátku, po kroku nebo po resetu).
         let mut snapshot_stale = true;
         let mut pending_time = 0.0f32;
@@ -220,9 +220,9 @@ fn main() {
                 sim.params = control.params;
                 (control.running, control.limit_to_real_time, control.reset.take())
             };
-            if let Some(grid_size_x) = reset {
+            if let Some(tank_cells_x) = reset {
                 let params = sim.params;
-                sim = mpm_core::Simulation::dam_break(grid_size_x);
+                sim = mpm_core::Simulation::dam_break(tank_cells_x);
                 sim.params = params;
                 pending_time = 0.0;
                 last_dt = 0.0;
@@ -307,7 +307,7 @@ fn main() {
                 snapshot: Snapshot::default(),
                 running: false,
                 limit_to_real_time: true,
-                grid_size_x: initial_grid_size_x,
+                tank_cells_x: initial_tank_cells_x,
                 gravity: -initial_params.gravity.y,
                 sound_speed: (initial_params.bulk_modulus * initial_params.gamma / initial_params.density).sqrt(),
                 fps: 60.0,
